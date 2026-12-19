@@ -21,10 +21,6 @@ import imagehash
 
 from .paths import APP_DIR, CONFIG_PATH, COVERS_PATH, LEGACY_ICONS_DIR
 from .config import load_config, save_config
-from .covers import (
-    _covers_read_all, _covers_write_all, _make_cover_bytes,
-    _migrate_legacy_icons,
-)
 from .engine import (
     Engine, EXTENSIONS, prepare_image, calculate_hash, normalize_path,
 )
@@ -469,6 +465,8 @@ class App:
         self._draw_watermarks()
 
     def _wm_apply_results(self, matches):
+
+        self._wm_selected = set()
 
         self._wm_last_results = list(matches)
 
