@@ -323,7 +323,7 @@ class Engine:
 
     # ---------- поиск ----------
 
-    def find_matches(self, source_folder, database):
+    def find_matches(self, source_folder, database, watermarks_subset=None):
 
         self.last_moved_matches = []
 
@@ -331,10 +331,17 @@ class Engine:
             self.log(f"Папка с вотермарками не найдена: {self.wm_folder}", "err")
             return database
 
-        watermark_files = [
-            path for path in self.wm_folder.iterdir()
-            if path.is_file() and path.suffix.lower() in EXTENSIONS
-        ]
+        if watermarks_subset is None:
+            watermark_files = [
+                path for path in self.wm_folder.iterdir()
+                if path.is_file() and path.suffix.lower() in EXTENSIONS
+            ]
+        else:
+            # используем только переданные файлы (список Path), отбрасывая несуществующие
+            watermark_files = [
+                Path(p) for p in watermarks_subset
+                if Path(p).is_file() and Path(p).suffix.lower() in EXTENSIONS
+            ]
 
         source_normalized = normalize_path(source_folder)
 

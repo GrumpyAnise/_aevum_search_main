@@ -814,6 +814,18 @@ class App:
                 return i
         return None
 
+    def _wm_selected_paths(self):
+
+        if not self._wm_selected:
+            return None
+
+        paths = []
+        for i in sorted(self._wm_selected):
+            if 0 <= i < len(self._wm_files):
+                paths.append(self._wm_files[i])
+
+        return paths if paths else None
+    
     def _wm_on_release(self, event):
 
         started = self._wm_drag_start is not None
@@ -1932,9 +1944,13 @@ class App:
             "dim"
         )
 
+        wm_subset = None
+        if do_search:
+            wm_subset = self._wm_selected_paths()  # список Path или None
+
         self.worker = threading.Thread(
             target=self._worker,
-            args=(Path(folder["path"]), do_index, do_search),
+            args=(Path(folder["path"]), do_index, do_search, wm_subset),
             daemon=True
         )
         self.worker.start()
@@ -1945,7 +1961,7 @@ class App:
             self.engine.stop()
             self.status_label.configure(text="Останавливаемся...")
 
-    def _worker(self, folder, do_index, do_search):
+    def _worker(self, folder, do_index, do_search, wm_subset=None):
 
         engine = Engine(self.settings, self._emit)
         self.engine = engine
@@ -1969,7 +1985,7 @@ class App:
 
             if do_search and not engine.cancelled:
                 engine.log("Индексация завершена. Переход к поиску совпадений...", "head")
-                database = engine.find_matches(folder, database)
+                database = engine.find_matches(folder, database, watermarks_subset=wm_subset)
                 result["records"] = len(database)
 
             if not engine.cancelled:
