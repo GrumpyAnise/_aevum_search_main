@@ -51,6 +51,22 @@ def normalize_prefix(prefix: str) -> str:
     out = " ".join(out.split())
     return out
 
+def group_sort_key(group_name: str):
+    """Ключ сортировки групп.
+
+    Порядок:
+      1. Именные группы (кроме «Без имени» и «Neuro Anise») — по алфавиту.
+      2. «Без имени» — предпоследняя.
+      3. «Neuro Anise» — самая последняя.
+    """
+
+    if group_name == "Neuro Anise":
+        return (2, group_name.lower())
+
+    if group_name == "Без имени":
+        return (1, group_name.lower())
+
+    return (0, group_name.lower())
 
 def group_key_for_filename(filename: str) -> str:
     """Возвращает название 'подгруппы' для файла.

@@ -98,7 +98,9 @@ class App:
         self._wm_files = []
         self._wm_thumbs = []
         self._wm_rects = []
+        self._wm_group_rects = []
         self._wm_selected = set()
+        self._wm_header_base = "Вотермарки"
         self._wm_drag_start = None
         self._wm_drag_mode = None
         self._wm_drag_moved = False
@@ -444,11 +446,11 @@ class App:
             ]
             known = set(matched_sorted)
             rest = [p for p in files if p not in known]
-            rest.sort(key=lambda p: p.name.lower())
+            rest.sort(key=self._wm_file_sort_key)
             self._wm_files = matched_sorted + rest
         else:
             self._wm_sort_order = None
-            self._wm_files = files
+            self._wm_files = sorted(files, key=self._wm_file_sort_key)
 
         self._wm_selected = set()
         self._wm_highlight = {}
@@ -460,10 +462,18 @@ class App:
         }
         self._wm_justified_cache = {}
 
-        self.wm_header.configure(text=f"Вотермарки  ({len(self._wm_files)})")
+        self._wm_header_base = f"Вотермарки  ({len(self._wm_files)})"
+        self._update_wm_header()
 
         self._draw_watermarks()
 
+    def _wm_file_sort_key(self, path):
+
+        from .wm_naming import group_key_for_filename, group_sort_key
+
+        group = group_key_for_filename(path.name)
+        return (group_sort_key(group), path.name.lower())
+    
     def _wm_apply_results(self, matches):
 
         self._wm_selected = set()
@@ -494,9 +504,10 @@ class App:
             elif kind in ("review", "ambiguous"):
                 self._wm_highlight[path] = "warn"
 
-        self.wm_header.configure(
-            text=f"Вотермарки  ({len(self._wm_files)})  — по оригиналам"
+        self._wm_header_base = (
+            f"Вотермарки  ({len(self._wm_files)})  — по оригиналам"
         )
+        self._update_wm_header()
 
         self._draw_watermarks()
 
@@ -601,6 +612,10 @@ class App:
             canvas.configure(scrollregion=(0, 0, width, 120))
             return
 
+        from .wm_naming import group_key_for_filename, group_sort_key
+
+        # --- 1. Собираем элементы с их группами ---
+        # элементы: (index, path, aspect)
         items = []
 
         for index, path in enumerate(self._wm_files):
@@ -612,115 +627,171 @@ class App:
                 aspect = (w / h) if h else 1.0
             items.append((index, path, aspect))
 
-        rows = []
-        current = []
-        current_w = 0.0
-
-        def widths_for_row(row_items):
-            return sum(a * target_row_h for _, _, a in row_items) + gap * (len(row_items) - 1)
+        # --- 2. Группируем по group_key, группы сортируем по group_sort_key ---
+        groups = {}         # group_name -> list of (index, path, aspect)
 
         for item in items:
+            group_name = group_key_for_filename(item[1].name)
+            groups.setdefault(group_name, []).append(item)
 
-            index, path, aspect = item
+        sorted_groups = sorted(groups.keys(), key=group_sort_key)
 
-            add_w = aspect * target_row_h
-            if current:
-                add_w += gap
-
-            if current and current_w + add_w > width:
-                rows.append((current, False))
-                current = [item]
-                current_w = aspect * target_row_h
-            else:
-                current.append(item)
-                current_w += add_w
-
-        if current:
-            rows.append((current, True))
-
+        # --- 3. Для каждой группы — заголовок + сетка картинок ---
         y = gap
 
-        for row_items, is_last in rows:
+        for group_name in sorted_groups:
 
-            n = len(row_items)
-            if n == 0:
-                continue
+            group_items = groups[group_name]
 
-            sum_aspects = sum(a for _, _, a in row_items)
-            inner_gap = gap * (n - 1)
-            avail_w = width - 2 * gap - inner_gap
+            # --- заголовок группы (полоса) ---
+            header_h = 22
+            canvas.create_rectangle(
+                gap, y, width - gap, y + header_h,
+                fill="#e8eaf3", outline=""
+            )
+            canvas.create_text(
+                gap + 8, y + header_h // 2,
+                text=f"{group_name}  ({len(group_items)})",
+                fill=TEXT, font=("Segoe UI", 8, "bold"), anchor="w"
+            )
 
-            if avail_w <= 0:
-                row_h = target_row_h
-            elif is_last:
-                row_h = target_row_h
-            else:
-                row_h = avail_w / sum_aspects
+            # кликабельная зона: клик по заголовку → выделить все файлы группы.
+            # сохраняем прямоугольник заголовка для _wm_index_at
+            self._wm_group_rects.append((gap, y, width - gap, y + header_h, group_name))
 
-            row_h = max(20.0, min(row_h, target_row_h * 4))
+            y += header_h + gap
 
-            if is_last:
-                total_w = sum_aspects * row_h + inner_gap
-                if total_w > width - 2 * gap:
-                    row_h = (width - 2 * gap - inner_gap) / sum_aspects
-                    row_h = max(20.0, row_h)
+            # --- собираем ряды внутри группы (та же логика, что и раньше) ---
+            rows = []
+            current = []
+            current_w = 0.0
 
-            x = gap
-            row_h_int = int(round(row_h))
+            for item in group_items:
 
-            for index, path, aspect in row_items:
+                index, path, aspect = item
 
-                target_w = max(1, int(round(aspect * row_h)))
+                add_w = aspect * target_row_h
+                if current:
+                    add_w += gap
 
-                entry = self._wm_get_photo(path, row_h_int)
-                if entry is None:
-                    photo = None
-                    w = target_w
-                    h = row_h_int
+                if current and current_w + add_w > width:
+                    rows.append((current, False))
+                    current = [item]
+                    current_w = aspect * target_row_h
                 else:
-                    photo, w, h = entry
+                    current.append(item)
+                    current_w += add_w
 
-                x1 = x
-                y1 = y
-                x2 = x1 + w
-                y2 = y1 + h
+            if current:
+                rows.append((current, True))
 
-                selected = index in self._wm_selected
-                highlight_kind = self._wm_highlight.get(path)
+            # --- рисуем ряды ---
+            for row_items, is_last in rows:
 
-                if selected:
-                    canvas.create_rectangle(
-                        x1 - 2, y1 - 2, x2 + 2, y2 + 2,
-                        fill=WM_SELECT_COLOR, outline=WM_SELECT_COLOR, width=2
-                    )
-                elif highlight_kind == "ok":
-                    canvas.create_rectangle(
-                        x1, y1, x2, y2,
-                        fill="#e8f4ec", outline="#2e7d43", width=2
-                    )
-                elif highlight_kind in ("review", "ambiguous"):
-                    canvas.create_rectangle(
-                        x1, y1, x2, y2,
-                        fill="#f7efd9", outline="#a06c12", width=2
-                    )
+                n = len(row_items)
+                if n == 0:
+                    continue
 
-                if photo is not None:
-                    canvas.create_image(x1, y1, image=photo, anchor="nw")
-                    self._wm_thumbs.append(photo)
+                sum_aspects = sum(a for _, _, a in row_items)
+                inner_gap = gap * (n - 1)
+                avail_w = width - 2 * gap - inner_gap
+
+                if avail_w <= 0:
+                    row_h = target_row_h
+                elif is_last:
+                    row_h = target_row_h
                 else:
-                    canvas.create_text(
-                        (x1 + x2) // 2, (y1 + y2) // 2,
-                        text="?", fill=MUTED, font=("Segoe UI", 12, "bold")
-                    )
+                    row_h = avail_w / sum_aspects
 
-                self._wm_rects.append((x1, y1, x2, y2, path))
+                row_h = max(20.0, min(row_h, target_row_h * 4))
 
-                x += w + gap
+                if is_last:
+                    total_w = sum_aspects * row_h + inner_gap
+                    if total_w > width - 2 * gap:
+                        row_h = (width - 2 * gap - inner_gap) / sum_aspects
+                        row_h = max(20.0, row_h)
 
-            y += row_h_int + gap
+                x = gap
+                row_h_int = int(round(row_h))
+
+                for index, path, aspect in row_items:
+
+                    target_w = max(1, int(round(aspect * row_h)))
+
+                    entry = self._wm_get_photo(path, row_h_int)
+                    if entry is None:
+                        photo = None
+                        w = target_w
+                        h = row_h_int
+                    else:
+                        photo, w, h = entry
+
+                    x1 = x
+                    y1 = y
+                    x2 = x1 + w
+                    y2 = y1 + h
+
+                    selected = index in self._wm_selected
+                    highlight_kind = self._wm_highlight.get(path)
+
+                    if selected:
+                        canvas.create_rectangle(
+                            x1 - 2, y1 - 2, x2 + 2, y2 + 2,
+                            fill=WM_SELECT_COLOR, outline=WM_SELECT_COLOR, width=2
+                        )
+                    elif highlight_kind == "ok":
+                        canvas.create_rectangle(
+                            x1, y1, x2, y2,
+                            fill="#e8f4ec", outline="#2e7d43", width=2
+                        )
+                    elif highlight_kind in ("review", "ambiguous"):
+                        canvas.create_rectangle(
+                            x1, y1, x2, y2,
+                            fill="#f7efd9", outline="#a06c12", width=2
+                        )
+
+                    if photo is not None:
+                        canvas.create_image(x1, y1, image=photo, anchor="nw")
+                        self._wm_thumbs.append(photo)
+                    else:
+                        canvas.create_text(
+                            (x1 + x2) // 2, (y1 + y2) // 2,
+                            text="?", fill=MUTED, font=("Segoe UI", 12, "bold")
+                        )
+
+                    self._wm_rects.append((x1, y1, x2, y2, path))
+
+                    x += w + gap
+
+                y += row_h_int + gap
+
+            # небольшой дополнительный отступ между группами
+            y += gap
 
         height = max(y, canvas.winfo_height())
         canvas.configure(scrollregion=(0, 0, width, height))
+
+        self._update_wm_header()
+
+        # обновляем заголовок панели с учётом выделения
+        self._update_wm_header()
+
+    def _update_wm_header(self):
+
+        total = len(self._wm_files)
+        selected = len(self._wm_selected)
+
+        base = getattr(self, "_wm_header_base", f"Вотермарки  ({total})")
+
+        # сохраняем базовую надпись — она меняется в _refresh_watermark_panel
+        # и _wm_apply_results; здесь только добавляем счётчик выделения.
+
+        if selected > 0:
+            self.wm_header.configure(
+                text=f"{base}  •  выделено: {selected}"
+            )
+        else:
+            self.wm_header.configure(text=base)
 
     def _wm_index_at(self, cx, cy):
 
@@ -733,10 +804,48 @@ class App:
 
         return None
 
+    def _wm_group_at(self, cx, cy):
+        """Возвращает имя группы, если клик попал в её заголовок, иначе None."""
+
+        for (x1, y1, x2, y2, group_name) in self._wm_group_rects:
+            if x1 <= cx <= x2 and y1 <= cy <= y2:
+                return group_name
+        return None
+
+    def _wm_toggle_group(self, group_name):
+        """Выделяет все файлы группы (или снимает, если уже все выделены)."""
+
+        from .wm_naming import group_key_for_filename
+
+        # все индексы файлов этой группы
+        group_indices = [
+            i for i, p in enumerate(self._wm_files)
+            if group_key_for_filename(p.name) == group_name
+        ]
+
+        if not group_indices:
+            return
+
+        # если все уже выделены — снимаем; иначе — выделяем все
+        if all(i in self._wm_selected for i in group_indices):
+            for i in group_indices:
+                self._wm_selected.discard(i)
+        else:
+            for i in group_indices:
+                self._wm_selected.add(i)
+
+        self._draw_watermarks()
+
     def _wm_on_press(self, event):
 
         cx = self._wm_canvas.canvasx(event.x)
         cy = self._wm_canvas.canvasy(event.y)
+
+        # проверяем клик по заголовку группы
+        group_name = self._wm_group_at(cx, cy)
+        if group_name is not None:
+            self._wm_toggle_group(group_name)
+            return
 
         index = self._wm_index_at(cx, cy)
 
