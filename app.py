@@ -128,6 +128,9 @@ class App:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(60, self._pump)
 
+        self.root.bind("<ButtonPress>", self._lift_results_window, add="+")
+        self.root.bind("<FocusIn>", self._lift_results_window, add="+")
+
     def _build_style(self):
 
         style = ttk.Style(self.root)
@@ -2246,6 +2249,26 @@ class App:
         if folder and Path(folder).is_dir():
             self._open_results_browser(folder)
 
+    def _lift_results_window(self, _event=None):
+
+        if self._results_window is None:
+            return
+
+        try:
+            if not self._results_window.winfo_exists():
+                return
+        except Exception:
+            return
+
+        try:
+            # поднимаем только если окно не свёрнуто
+            if self._results_window.state() == "iconic":
+                return
+
+            self._results_window.lift()
+        except Exception:
+            pass
+    
     def log(self, text, tag="info"):
         self.log_text.configure(state="normal")
         self.log_text.insert("end", text + "\n", tag)
