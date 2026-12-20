@@ -726,11 +726,6 @@ class ResultsBrowser(tk.Toplevel):
         x1, x2 = sorted((sx, cx))
         y1, y2 = sorted((sy, cy))
 
-        self._marquee_id = self._canvas.create_rectangle(
-            x1, y1, x2, y2,
-            outline=ACCENT, width=1, dash=(3, 2)
-        )
-
         base = self._drag_base
         mode = self._drag_mode
 
@@ -749,6 +744,7 @@ class ResultsBrowser(tk.Toplevel):
         # вместо полной перерисовки — только подсветка
         self._redraw_selection_only()
 
+        # рамка — один раз, после подсветки
         self._marquee_id = self._canvas.create_rectangle(
             x1, y1, x2, y2,
             outline=ACCENT, width=1, dash=(3, 2)

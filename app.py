@@ -100,7 +100,8 @@ class App:
         self._wm_rects = []
         self._wm_group_rects = []
         self._wm_selected = set()
-        self._wm_header_base = "Вотермарки"
+        self._wm_header_base = "Вотермарки  (0)"
+        self._wm_group_rects = []
         self._wm_drag_start = None
         self._wm_drag_mode = None
         self._wm_drag_moved = False
@@ -249,7 +250,9 @@ class App:
 
         self.wm_header = tk.Label(
             wm_header_row, text="Вотермарки", bg=BG, fg=TEXT,
-            font=("Segoe UI", 9, "bold"), anchor="w"
+            font=("Segoe UI", 9, "bold"),
+            width=44,          # фиксированная ширина — не дёргается
+            anchor="w"
         )
         self.wm_header.pack(side="left")
 
@@ -597,6 +600,7 @@ class App:
 
         canvas.delete("all")
         self._wm_rects = []
+        self._wm_group_rects = []
         self._wm_thumbs = []
 
         width = max(canvas.winfo_width(), 100)
@@ -649,15 +653,28 @@ class App:
                 gap, y, width - gap, y + header_h,
                 fill="#e8eaf3", outline=""
             )
-            canvas.create_text(
-                gap + 8, y + header_h // 2,
-                text=f"{group_name}  ({len(group_items)})",
+
+            label_text = f"{group_name}  ({len(group_items)})"
+            label_x = gap + 8
+            label_y = y + header_h // 2
+
+            text_id = canvas.create_text(
+                label_x, label_y,
+                text=label_text,
                 fill=TEXT, font=("Segoe UI", 8, "bold"), anchor="w"
             )
 
-            # кликабельная зона: клик по заголовку → выделить все файлы группы.
-            # сохраняем прямоугольник заголовка для _wm_index_at
-            self._wm_group_rects.append((gap, y, width - gap, y + header_h, group_name))
+            # хитбокс — только по тексту (не по всей полосе)
+            try:
+                bbox = canvas.bbox(text_id)
+                if bbox is not None:
+                    bx1, by1, bx2, by2 = bbox
+                    # небольшой запас по краям для удобства
+                    self._wm_group_rects.append(
+                        (bx1 - 4, by1 - 2, bx2 + 4, by2 + 2, group_name)
+                    )
+            except Exception:
+                pass
 
             y += header_h + gap
 
@@ -773,9 +790,6 @@ class App:
 
         self._update_wm_header()
 
-        # обновляем заголовок панели с учётом выделения
-        self._update_wm_header()
-
     def _update_wm_header(self):
 
         total = len(self._wm_files)
@@ -783,15 +797,11 @@ class App:
 
         base = getattr(self, "_wm_header_base", f"Вотермарки  ({total})")
 
-        # сохраняем базовую надпись — она меняется в _refresh_watermark_panel
-        # и _wm_apply_results; здесь только добавляем счётчик выделения.
-
-        if selected > 0:
-            self.wm_header.configure(
-                text=f"{base}  •  выделено: {selected}"
-            )
-        else:
-            self.wm_header.configure(text=base)
+        # счётчик показываем ВСЕГДА — чтобы ширина заголовка не менялась
+        # и панель не «дёргалась» при выделении/снятии выделения.
+        self.wm_header.configure(
+            text=f"{base}  •  выделено: {selected}"
+        )
 
     def _wm_index_at(self, cx, cy):
 
